@@ -3681,7 +3681,7 @@ async function importAllUsb(titleId) {
   for (const x of usbSaves) {
     try {
       log('Importing ' + x.s.save_name + '...');
-      const r = await fetch('/api/import_usb_save?idx=' + x.i + '&uid=' + encodeURIComponent(curUid));
+      const r = await fetch('/api/import_usb_save?path=' + encodeURIComponent(x.s.path) + '&uid=' + encodeURIComponent(curUid));
       const d = await r.json();
       if (d.error) throw new Error(d.error);
       imported++;

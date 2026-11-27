@@ -392,3 +392,30 @@ test('decrypted folder import passes SFO geometry into PFS creation', async ({ p
   expect(uploads).toEqual(['sce_sys/param.sfo', 'sce_sys/keystone', 'ue4savegame.dpx.sav']);
   await expect(page.locator('#log')).toContainText('Import complete: PPSA25642/AchievementsSaveData (new)');
 });
+
+test('USB Import All imports each save by path while the server list shifts', async ({ page }) => {
+  const usb = ['sdimg_a-autosave', 'sdimg_b-snapshot', 'sdimg_c-prefs', 'sdimg_d-slot2']
+    .map(n => ({ title_id: 'PPSA08338', save_name: n, path: '/mnt/usb1/PS5/SAVEDATA/GARLIC/PPSA08338/' + n,
+                 dir: 'PPSA08338_' + n, title_name: '', type: 'ps5', backup: false, usb: true, uid: '' }));
+  const installed = new Set();
+  const list = () => [
+    ...[...installed].map(s => ({ ...s, path: '/user/home/18c60ea3/savedata_prospero/PPSA08338/' + s.save_name, usb: false, uid: '18c60ea3' })),
+    ...usb,
+  ];
+  await openApp(page, {
+    '/api/import_usb_save': (route, url) => {
+      const path = url.searchParams.get('path');
+      const s = path ? list().find(e => e.usb && e.path === path) : list()[Number(url.searchParams.get('idx'))];
+      installed.add(usb.find(u => u.save_name === s.save_name));
+      return json(route, { ok: true, title_id: s.title_id, dir_name: s.save_name.replace(/^sdimg_/, ''), warning: '' });
+    },
+  });
+  await page.route('http://savemgr.local/api/saves', route => json(route, { saves: list() }));
+  await page.evaluate(() => { usbDrawerOpen = true; return load(); });
+  await page.locator('.title-dots').first().click();
+  await page.getByText('Import All to System', { exact: true }).click();
+  await page.locator('#cmYes').click();
+  await expect(page.locator('#log')).toContainText('Import complete: 4 imported');
+  expect([...installed]).toEqual(expect.arrayContaining(usb));
+  expect(installed.size).toBe(usb.length);
+});

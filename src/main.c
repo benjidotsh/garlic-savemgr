@@ -32,6 +32,7 @@
  #include <ps5/kernel.h>
  #include "sqlite3.h"
  #include "json_escape.h"
+ #include "url_param.h"
  #include "CMP/ps5param.h"
  #include "CMP/pfs_rebuild.h"
  #include "CMP/lifecycle.h"
@@ -900,23 +901,6 @@ static void cloud_set_step(int progress, const char *active, const char *remote)
      pthread_mutex_unlock(&g_cloud_mtx);
  }
 
- static void url_param_decode(const char *src, char *dst, size_t dst_sz) {
-     size_t n = 0;
-     if (!dst_sz) return;
-     while (src && *src && *src != '&' && n + 1 < dst_sz) {
-         if (*src == '%' && src[1] && src[2]) {
-             char hex[3] = {src[1], src[2], 0};
-             dst[n++] = (char)strtol(hex, NULL, 16);
-             src += 3;
-         } else if (*src == '+') {
-             dst[n++] = ' ';
-             src++;
-         } else {
-             dst[n++] = *src++;
-         }
-     }
-     dst[n] = 0;
- }
 
  static void sanitize_filename(char *s) {
      for (char *p = s; p && *p; p++) {
@@ -8146,12 +8130,17 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          return;
      }
 
-     /* GET /api/import_usb_save?idx=N&uid=<hex> -> import decrypted USB save to system */
+     /* GET /api/import_usb_save?path=<urlenc>|idx=N&uid=<hex> -> import decrypted USB save to system */
      if (strcmp(method, "GET") == 0 && strncmp(url, "/api/import_usb_save", 20) == 0) {
          scan_saves();
          int idx = -1;
-         char *p = strstr(url, "idx=");
-         if (p) idx = atoi(p + 4);
+         char want[MAX_PATH_LEN], *p;
+         if (url_param_get(url, "path", want, sizeof(want))) {
+             for (int i = 0; i < g_save_count; i++)
+                 if (g_saves[i].is_usb && strcmp(g_saves[i].path, want) == 0) { idx = i; break; }
+         } else if ((p = strstr(url, "idx="))) {
+             idx = atoi(p + 4);
+         }
          if (idx < 0 || idx >= g_save_count) {
              http_json(sock, "{\"error\":\"Invalid index\"}"); return;
          }
